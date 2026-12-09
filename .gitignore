@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.DS_Store
+# third-party derived, license unclear
+lava_timer_real.ax
+lava_timer_mini_real.ax

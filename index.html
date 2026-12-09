@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixbar Controller - control panel for the Ulanzi TC002 pixel clock</title>
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--line:#262b36;--txt:#e8eaf0;--mut:#8b93a7;--acc:#5eead4;--acc2:#a78bfa;--bad:#f87171;--ok:#4ade80}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+  h1{font-size:17px;margin:0 8px 0 0;letter-spacing:.3px}
+  h1 span{color:var(--acc)}
+  main{max-width:960px;margin:0 auto;padding:16px}
+  input,select,button,textarea{font:inherit;color:var(--txt);background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  input[type=color]{padding:2px;height:36px;width:48px;cursor:pointer}
+  input[type=range]{padding:0;width:100%}
+  textarea{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+  button{cursor:pointer;background:#1f2430}
+  button:hover{border-color:var(--acc)}
+  button.primary{background:var(--acc);color:#04201c;border-color:var(--acc);font-weight:600}
+  button.danger{color:var(--bad)}
+  label{display:block;color:var(--mut);font-size:12px;margin-bottom:3px;text-transform:uppercase;letter-spacing:.5px}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:12px}
+  .row>div{min-width:120px}
+  .grow{flex:1}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  nav button.on{background:var(--acc2);border-color:var(--acc2);color:#120a2b;font-weight:600}
+  .pill{padding:3px 10px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--mut)}
+  .pill.ok{color:var(--ok);border-color:var(--ok)} .pill.bad{color:var(--bad);border-color:var(--bad)}
+  canvas{image-rendering:pixelated;background:#000;border:1px solid var(--line);border-radius:6px;max-width:100%}
+  #log{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--mut);white-space:pre-wrap;max-height:130px;overflow:auto}
+  .big{font-size:56px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:2px;text-align:center}
+  .bar{height:10px;background:#0c0e12;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+  .bar>i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+  .apps{display:grid;gap:8px}
+  .app{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+  .app b{flex:1;word-break:break-all}
+  .hint{color:var(--mut);font-size:13px}
+  .sw{display:flex;gap:6px;flex-wrap:wrap}
+  .sw button{width:28px;height:28px;padding:0;border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pixbar <span>Controller</span></h1>
+  <input id="ip" placeholder="Clock IP, e.g. 192.168.1.50" size="22" autocomplete="off">
+  <input id="user" placeholder="user (if auth on)" size="12" autocomplete="off">
+  <input id="pass" placeholder="password" type="password" size="12" autocomplete="off">
+  <button class="primary" id="connect">Connect</button>
+  <span id="status" class="pill">not connected</span>
+  <span id="mode" class="pill"></span>
+</header>
+<div class="hint" style="padding:8px 16px">Control panel for the <b>Ulanzi TC002 Pixbar</b> pixel clock (52&times;16) running AWTRIX NG: send text and notifications, run a lava-lamp focus timer, draw pixel art and manage apps over your Wi-Fi. Unofficial, not affiliated with Ulanzi or AWTRIX.</div>
+
+<main>
+  <div id="warn" class="card" hidden style="border-color:var(--bad)"><b>You opened this file directly, so the browser will block the connection.</b><br>Double-click <code>start.bat</code> (Windows) or <code>start.command</code> (Mac), or run <code>python3 server.py</code>, then use <b>http://localhost:8765</b> instead.</div>
+  <div class="card">
+    <div class="row" style="margin-bottom:6px"><div class="grow"><label>Live preview (what the clock is showing)</label>
+      <canvas id="live" width="52" height="16" style="width:100%;max-width:832px;aspect-ratio:52/16"></canvas></div></div>
+    <div class="hint"><label style="display:inline"><input type="checkbox" id="livechk" checked style="vertical-align:middle"> refresh preview</label></div>
+  </div>
+
+  <nav id="tabs"></nav>
+
+  <!-- TEXT -->
+  <section id="t-text" class="card">
+    <div class="row">
+      <div class="grow"><label>Text</label><input id="x-text" style="width:100%" value="Hello!" maxlength="200"></div>
+      <div><label>Color</label><input type="color" id="x-color" value="#ffffff"></div>
+      <div><label>Background</label><input type="color" id="x-bg" value="#000000"></div>
+      <div><label>Use bg</label><input type="checkbox" id="x-usebg"></div>
+    </div>
+    <div class="row">
+      <div><label>Font</label><select id="x-font"><option value="">default</option><option>small</option><option>large</option></select></div>
+      <div><label>Scroll</label><select id="x-scroll"><option value="">default</option><option>static</option><option>wrap</option><option>loop</option><option>bounce</option></select></div>
+      <div><label>Rainbow text</label><input type="checkbox" id="x-rainbow"></div>
+      <div><label>Progress % (-1 off)</label><input type="number" id="x-prog" value="-1" min="-1" max="100" style="width:90px"></div>
+      <div><label>Seconds shown</label><input type="number" id="x-dur" value="10" min="1" style="width:90px"></div>
+      <div><label>Effect (optional)</label><input id="x-effect" placeholder="name" size="10"></div>
+    </div>
+    <div class="row">
+      <div><label>Icon (id or URL, optional)</label><input id="x-icon" placeholder="e.g. 1234 or https://…" size="26"></div>
+      <div><label>Send as</label><select id="x-kind"><option value="app">Permanent app (stays in loop)</option><option value="notify">Notification (pops up once)</option></select></div>
+      <div><label>App name</label><input id="x-name" value="mytext" size="10"></div>
+      <div><label>Wake display</label><input type="checkbox" id="x-wake" checked></div>
+      <div><label>Hold until dismissed</label><input type="checkbox" id="x-hold"></div>
+    </div>
+    <div class="row"><button class="primary" id="x-send">Send to clock</button>
+      <button id="x-show">Switch to this app</button><button class="danger" id="x-del">Remove app</button></div>
+    <div class="hint">Tip: "Permanent app" keeps showing in the rotation until you remove it. Notifications interrupt whatever is on screen.</div>
+  </section>
+
+  <!-- TIMER -->
+  <section id="t-timer" class="card" hidden>
+    <div class="big" id="tm-big">25:00</div>
+    <div class="bar" style="margin:10px 0 14px"><i id="tm-bar"></i></div>
+    <canvas id="lava-prev" width="52" height="16" style="width:100%;max-width:624px;aspect-ratio:52/16;display:block;margin:0 auto 14px"></canvas>
+    <div class="row">
+      <div><label>Preset</label>
+        <div class="sw" style="gap:6px"><button data-m="25">Focus 25</button><button data-m="5">Break 5</button><button data-m="15">Long 15</button><button data-m="10">10</button><button data-m="50">50</button></div></div>
+      <div><label>Custom minutes</label><input type="number" id="tm-min" value="25" min="1" max="600" style="width:90px"></div>
+      <div><label>Style on clock</label><select id="tm-label"><option value="lava">Lava lamp (orange + purple)</option><option value="time">mm:ss</option><option value="textbar">mm:ss + progress bar</option></select></div>
+      <div><label>Digits over lava</label><input type="checkbox" id="tm-digits" checked></div>
+      <div><label>Bar color</label><input type="color" id="tm-color" value="#00ff66"></div>
+    </div>
+    <div class="row"><button class="primary" id="tm-go">Start / Pause</button><button id="tm-reset">Reset</button></div>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
+      <div class="grow"><label>Standalone mode (runs on the clock itself)</label>
+        <span class="hint">Install once, then the clock runs its own lava timer: knob press or middle button starts/pauses, knob turn sets minutes, long press resets. No computer needed.</span></div>
+      <div><button id="sc-install">Install on clock</button> <button id="sc-show">Show on clock</button> <button class="danger" id="sc-del">Remove</button></div>
+    </div>
+    <div class="row">
+      <div class="grow"><label>Mini version: small lamp next to the timer, wax warms as the session goes</label></div>
+      <div><button id="sm-install">Install mini</button> <button id="sm-show">Show mini</button> <button class="danger" id="sm-del">Remove</button></div>
+    </div>
+    <div class="hint">Press <b>Space</b> or <b>Enter</b> to start/pause — a Bluetooth button that sends a keypress works as a start/pause button while this tab is focused. Keep this tab open while the timer runs (the clock removes the timer on its own a few seconds after the page stops updating).</div>
+  </section>
+
+  <!-- PIXEL ART -->
+  <section id="t-art" class="card" hidden>
+    <div class="row">
+      <div><label>Color</label><input type="color" id="pa-color" value="#ff3b8b"></div>
+      <div><label>Tool</label><select id="pa-tool"><option value="paint">Paint</option><option value="erase">Erase</option><option value="pick">Pick color</option></select></div>
+      <div><label>Seconds shown</label><input type="number" id="pa-dur" value="15" min="1" style="width:90px"></div>
+      <div><label>App name</label><input id="pa-name" value="pixelart" size="10"></div>
+      <div><button id="pa-clear">Clear</button></div>
+      <div class="grow"></div>
+      <div><button class="primary" id="pa-send">Send to clock</button> <button class="danger" id="pa-del">Remove</button></div>
+    </div>
+    <div class="sw" id="pa-sw" style="margin-bottom:10px"></div>
+    <canvas id="art" width="832" height="256" style="width:100%;aspect-ratio:52/16;cursor:crosshair;touch-action:none"></canvas>
+    <div class="hint">52 × 16 pixels. Click or drag to draw. Sent as a custom app made of pixel draw commands.</div>
+  </section>
+
+  <!-- TIME & ROTATION -->
+  <section id="t-clock" class="card" hidden>
+    <div class="row"><button id="ck-load" class="primary">Load current settings from clock</button>
+      <span class="hint">The clock gets its time from the internet (NTP), so the time is set by choosing the right time zone.</span></div>
+
+    <h3 style="margin:14px 0 8px">Time zone</h3>
+    <div class="row">
+      <div><label>Zone</label><select id="ck-tz"></select></div>
+      <div class="grow"><label>POSIX rule (advanced)</label><input id="ck-tzrule" style="width:100%" placeholder="EST5EDT,M3.2.0,M11.1.0"></div>
+      <div><label>Time server</label><input id="ck-ntp" value="pool.ntp.org" size="16"></div>
+    </div>
+    <div class="row"><button id="ck-tz-auto">Use this computer's zone</button><button class="primary" id="ck-tz-set">Set time zone</button></div>
+
+    <h3 style="margin:18px 0 8px">Screen rotation</h3>
+    <div class="row">
+      <div class="grow"><label>Show each screen for <span id="ck-dv">7</span> s</label><input type="range" id="ck-dur" min="1" max="60" value="7"></div>
+      <div><label>Auto-rotate</label><input type="checkbox" id="ck-auto" checked></div>
+    </div>
+    <div class="row">
+      <div><label>Transition style</label><input id="ck-eff" list="ck-effs" placeholder="e.g. Rain" size="14"><datalist id="ck-effs"></datalist></div>
+      <div class="grow"><label>Transition length <span id="ck-tv">1.0</span> s (0 = instant)</label><input type="range" id="ck-tdur" min="0" max="5000" step="100" value="1000"></div>
+      <div><label>Direction</label><select id="ck-dir"><option>normal</option><option>reverse</option></select></div>
+    </div>
+    <div class="row"><button class="primary" id="ck-rot-set">Apply rotation</button>
+      <span class="hint">Turn Auto-rotate off to stay on one screen and switch only with the buttons or this app. The lava timers hold the screen on their own.</span></div>
+
+    <h3 style="margin:18px 0 8px">Clock look</h3>
+    <div class="row">
+      <div><label>Face</label><select id="ck-face"><option>sheet</option><option>ring</option><option>flap</option><option>month</option><option>big</option></select></div>
+      <div><label>24-hour</label><input type="checkbox" id="ck-24" checked></div>
+      <div><label>Leading zero</label><input type="checkbox" id="ck-lz" checked></div>
+      <div><label>Seconds (big face)</label><input type="checkbox" id="ck-sec"></div>
+      <div><label>AM/PM</label><input type="checkbox" id="ck-ampm"></div>
+      <div><label>Colon</label><select id="ck-sep"><option>steady</option><option>blink</option><option selected>pulse</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Date order (big face)</label><select id="ck-dord"><option value="dayMonthYear">day-month-year</option><option value="monthDayYear" selected>month-day-year</option><option value="yearMonthDay">year-month-day</option></select></div>
+      <div><label>Separator</label><select id="ck-dsep"><option>dot</option><option selected>slash</option><option>dash</option></select></div>
+      <div><label>Year</label><select id="ck-dyr"><option>none</option><option>twoDigit</option><option>fourDigit</option></select></div>
+      <div><label>Weekday</label><input type="checkbox" id="ck-wd"></div>
+      <div><label>Month names</label><input type="checkbox" id="ck-mn"></div>
+    </div>
+    <div class="row"><button class="primary" id="ck-look-set">Apply clock look</button></div>
+  </section>
+
+  <!-- SCRIPTS -->
+  <section id="t-scripts" class="card" hidden>
+    <div class="row">
+      <div class="grow"><label>Script file (.ax) from awtrix.de or anywhere</label><input type="file" id="sx-file" accept=".ax,.be,.txt" style="width:100%"></div>
+      <div><label>Name on the clock</label><input id="sx-name" placeholder="auto from file" size="18"></div>
+    </div>
+    <label>…or paste the script here</label>
+    <textarea id="sx-src" rows="9" placeholder="# @name MyScript&#10;class ..."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="sx-install">Install on clock</button>
+      <button id="sx-show">Show on clock</button>
+      <button class="danger" id="sx-del">Remove from clock</button>
+    </div>
+    <div class="hint">Settings from the script (colors, sliders) show up in the clock's own app settings. If the install says scripting is off, enable <b>scriptingEnabled</b> in the clock's system settings. Only install scripts you trust: they run on your clock and can use your network.</div>
+  </section>
+
+  <!-- APPS -->
+  <section id="t-apps" class="card" hidden>
+    <div class="row"><button id="ap-refresh" class="primary">Refresh list</button><button id="ap-prev">◀ Previous</button><button id="ap-next">Next ▶</button></div>
+    <div class="apps" id="ap-list"><span class="hint">Connect, then press Refresh.</span></div>
+  </section>
+
+  <!-- DISPLAY -->
+  <section id="t-disp" class="card" hidden>
+    <div class="row">
+      <div><label>Power</label><button id="d-on">On</button> <button id="d-off">Off</button></div>
+      <div class="grow"><label>Brightness (<span id="d-bv">80</span>)</label><input type="range" id="d-b" min="1" max="255" value="80"></div>
+      <div><label>Auto brightness</label><input type="checkbox" id="d-auto"></div>
+    </div>
+    <div class="row">
+      <div><label>Mood light color</label><input type="color" id="d-mc" value="#ff8800"></div>
+      <div><button id="d-mon">Mood light on</button> <button id="d-moff">Off</button></div>
+      <div class="grow"></div>
+      <div><button id="d-reboot">Reboot clock</button></div>
+    </div>
+  </section>
+
+  <!-- ADVANCED -->
+  <section id="t-adv" class="card" hidden>
+    <div class="row">
+      <div><label>Method</label><select id="ad-m"><option>GET</option><option>POST</option><option selected>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+      <div class="grow"><label>Path</label><input id="ad-p" style="width:100%" value="/api/v1/apps/pushed/raw"></div>
+    </div>
+    <label>JSON body</label>
+    <textarea id="ad-b" rows="8">{ "text": "Raw!", "textColor": "#00ffff", "durationMs": 8000 }</textarea>
+    <div class="row" style="margin-top:10px"><button class="primary" id="ad-go">Send</button></div>
+    <div class="hint">Full reference: blueforcer.github.io/awtrix-ng/tc002/reference/http/</div>
+  </section>
+
+  <div class="card"><label>Log</label><div id="log"></div></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get(k, d){ try { return localStorage.getItem(k) ?? d } catch { return d } },
+                set(k, v){ try { localStorage.setItem(k, v) } catch {} } };
+const viaProxy = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && location.protocol.startsWith('http');
+let connected = false;
+
+$('ip').value = store.get('ip', ''); $('user').value = store.get('user', '');
+$('warn').hidden = viaProxy;
+$('mode').textContent = viaProxy ? 'via local server' : 'direct mode';
+
+function log(m){ const el = $('log'); el.textContent = new Date().toLocaleTimeString() + '  ' + m + '\n' + el.textContent.slice(0, 4000); }
+
+async function api(method, path, body){
+  const host = $('ip').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  if (!host) throw new Error('Enter the clock IP first');
+  const headers = {};
+  let data;
+  if (body !== undefined) { headers['Content-Type'] = 'application/json'; data = typeof body === 'string' ? body : JSON.stringify(body); }
+  if ($('user').value) headers['Authorization'] = 'Basic ' + btoa($('user').value + ':' + $('pass').value);
+  let url;
+  if (viaProxy) { headers['X-Clock-Host'] = host; url = '/proxy' + path; } else url = 'http://' + host + path;
+  const r = await fetch(url, { method, headers, body: data });
+  const text = await r.text();
+  let json = null; try { json = JSON.parse(text); } catch {}
+  if (!r.ok) throw new Error(method + ' ' + path + ' → ' + r.status + ' ' + (json?.error || text.slice(0, 160)));
+  return json ?? text;
+}
+const tryApi = async (...a) => { try { const r = await api(...a); log('OK ' + a[0] + ' ' + a[1]); return r; } catch (e) { log('✗ ' + e.message); setStatus(false, e.message); throw e; } };
+
+function setStatus(ok, msg){ const s = $('status'); s.className = 'pill ' + (ok ? 'ok' : 'bad'); s.textContent = ok ? (msg || 'connected') : 'error'; s.title = msg || ''; }
+
+$('connect').onclick = async () => {
+  ['ip','user'].forEach(k => store.set(k, $(k).value));
+  try {
+    const d = await api('GET', '/api/v1/device');
+    connected = true; setStatus(true, 'connected' + (d && d.currentApp ? ' · ' + d.currentApp : ''));
+    log('Connected. ' + JSON.stringify(d).slice(0, 200));
+    if (d && typeof d.brightness === 'number') { $('d-b').value = d.brightness; $('d-bv').textContent = d.brightness; }
+    refreshApps();
+  } catch (e) {
+    connected = false; setStatus(false, e.message); log('✗ ' + e.message);
+    if (!viaProxy) log('Hint: direct mode is usually blocked by the browser. Start server.py and open http://localhost:8765 instead.');
+  }
+};
+
+// ---------- tabs ----------
+const TABS = [['text','Text'],['timer','Focus timer'],['clock','Time & rotation'],['art','Pixel art'],['scripts','Scripts'],['apps','Apps'],['disp','Display'],['adv','Advanced']];
+TABS.forEach(([id, name], i) => { const b = document.createElement('button'); b.textContent = name; b.dataset.t = id;
+  b.onclick = () => showTab(id); $('tabs').appendChild(b); });
+function showTab(id){ TABS.forEach(([t]) => $('t-' + t).hidden = t !== id);
+  [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === id)); store.set('tab', id); if (id === 'apps') refreshApps(); if (id === 'clock') loadClock(); }
+showTab(store.get('tab', 'text'));
+
+// ---------- text ----------
+function textPayload(){
+  const p = { text: $('x-text').value, durationMs: Math.max(1, +$('x-dur').value || 10) * 1000 };
+  p.textColor = $('x-rainbow').checked ? 'palette' : $('x-color').value;
+  if ($('x-rainbow').checked) p.palette = 'Rainbow';
+  if ($('x-usebg').checked) p.backgroundColor = $('x-bg').value;
+  if ($('x-font').value) p.font = $('x-font').value;
+  if ($('x-scroll').value) p.scroll = $('x-scroll').value;
+  if ($('x-icon').value.trim()) p.icon = $('x-icon').value.trim();
+  if ($('x-effect').value.trim()) p.effect = $('x-effect').value.trim();
+  const pr = +$('x-prog').value; if (pr >= 0) p.progress = pr;
+  return p;
+}
+const appName = n => encodeURIComponent((n || 'app').trim().replace(/[^A-Za-z0-9_-]/g, '_'));
+$('x-send').onclick = async () => {
+  const p = textPayload();
+  if ($('x-kind').value === 'app') { await tryApi('PUT', '/api/v1/apps/pushed/' + appName($('x-name').value), p); await tryApi('PUT', '/api/v1/apps/active', { name: $('x-name').value.trim(), fast: true }).catch(() => {}); }
+  else { if ($('x-wake').checked) p.wakeup = true; if ($('x-hold').checked) p.hold = true; await tryApi('POST', '/api/v1/notifications', p); }
+};
+$('x-show').onclick = () => tryApi('PUT', '/api/v1/apps/active', { name: $('x-name').value.trim(), fast: true });
+$('x-del').onclick = () => tryApi('DELETE', '/api/v1/apps/' + appName($('x-name').value));
+
+// ---------- focus timer ----------
+const tm = { total: 25 * 60, left: 25 * 60, running: false, end: 0, tick: null, announced: false };
+const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+function tmRender(){ $('tm-big').textContent = fmt(Math.max(0, Math.ceil(tm.left))); $('tm-bar').style.width = (100 * (1 - tm.left / tm.total)) + '%'; }
+function tmSetMinutes(m){ tm.total = tm.left = Math.max(1, m) * 60; tm.running = false; clearInterval(tm.tick); $('tm-min').value = m; tmRender(); }
+// ----- lava lamp: orange wax + purple glow; the wax pool level = time remaining -----
+const LB = [[.31,.23,.9,2.6],[.23,.37,2.1,3.0],[.41,.19,4.0,2.2],[.17,.29,5.2,2.8],[.27,.43,3.3,2.4],[.35,.31,.4,2.0]]; // sx, sy, phase, radius
+function lavaField(x, y, t, frac){
+  let f = 0;
+  LB.forEach(([sx, sy, ph, r], i) => {
+    const bx = 26 + 23 * Math.sin(t * sx + ph), by = 8 + 7.5 * Math.sin(t * sy + ph * 1.7 + i);
+    const dx = (x - bx) / 1.9, dy = y - by;                 // pixels are wider in x than the lamp, so stretch
+    f += (r * r * .7) / (dx * dx + dy * dy + .6);
+  });
+  const pool = 1.5 + 6.5 * frac, surf = 16 - pool + Math.sin(t * .8 + x * .35) * .6;   // wavy surface
+  f += Math.min(2.2, Math.max(0, (y + .5 - surf)) * .9);
+  return f;
+}
+function lavaColor(f, y){
+  if (f >= 2.6) return '#ffa733'; if (f >= 1.8) return '#ff8412'; if (f >= 1.3) return '#ff6a00'; if (f >= 1.0) return '#d94a08';
+  if (f >= .8) return '#9b30e8'; if (f >= .55) return '#6a22b8'; if (f >= .3) return '#43157f';
+  return y < 5 ? '#1d0840' : '#2a0c52';
+}
+function lavaFrame(t, frac){ const g = [];
+  for (let y = 0; y < 16; y++) { const row = []; for (let x = 0; x < 52; x++) row.push(lavaColor(lavaField(x, y, t, frac), y)); g.push(row); }
+  return g; }
+function lavaDraw(g){ const c = $('lava-prev').getContext('2d'); g.forEach((row, y) => row.forEach((col, x) => { c.fillStyle = col; c.fillRect(x, y, 1, 1); })); }
+function lavaCommands(g){ const cmds = [];
+  g.forEach((row, y) => { let x0 = 0; for (let x = 1; x <= 52; x++) if (x === 52 || row[x] !== row[x0]) { cmds.push(['rectFill', x0, y, x - x0, 1, row[x0]]); x0 = x; } });
+  return cmds; }
+async function tmPush(){
+  const secs = Math.max(0, Math.ceil(tm.left));
+  if ($('tm-label').value === 'lava') {
+    const g = lavaFrame(Date.now() / 1000, Math.min(1, Math.max(0, tm.left / tm.total))); lavaDraw(g);
+    const p = { draw: lavaCommands(g), durationMs: 3600000, lifetimeMs: 6000, lifetimeExpiry: 'remove' };
+    if ($('tm-digits').checked) { p.text = fmt(secs); p.textColor = '#ffffff'; p.textInFront = true; p.scroll = 'static'; }
+    try { await api('PUT', '/api/v1/apps/pushed/focus', p); } catch (e) { log('✗ ' + e.message); }
+    return;
+  }
+  const p = { text: fmt(secs), textColor: '#ffffff', durationMs: 3600000, lifetimeMs: 6000, lifetimeExpiry: 'remove' };
+  if ($('tm-label').value === 'textbar') { p.progress = Math.round(100 * (1 - tm.left / tm.total)); p.progressColor = $('tm-color').value; }
+  try { await api('PUT', '/api/v1/apps/pushed/focus', p); } catch (e) { log('✗ ' + e.message); }
+}
+function tmStart(){
+  if (tm.left <= 0) tmSetMinutes(+$('tm-min').value || 25);
+  tm.running = true; tm.end = Date.now() + tm.left * 1000;
+  tmPush().then(() => api('PUT', '/api/v1/apps/active', { name: 'focus', fast: true }).catch(() => {}));
+  clearInterval(tm.tick);
+  tm.tick = setInterval(async () => {
+    tm.left = Math.max(0, (tm.end - Date.now()) / 1000); tmRender();
+    if (!tm.busy) { tm.busy = true; tmPush().finally(() => tm.busy = false); }   // skip a frame if the clock is still busy
+    if (tm.left <= 0) { clearInterval(tm.tick); tm.running = false;
+      api('POST', '/api/v1/notifications', { text: 'Time is up!', textColor: '#00ff66', durationMs: 10000, wakeup: true }).catch(e => log('✗ ' + e.message)); }
+  }, $('tm-label').value === 'lava' ? 600 : 1000);
+}
+function tmToggle(){ if (tm.running) { tm.running = false; clearInterval(tm.tick); tm.left = Math.max(0, (tm.end - Date.now()) / 1000); tmRender(); } else tmStart(); }
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => tmSetMinutes(+b.dataset.m));
+$('tm-min').onchange = () => tmSetMinutes(+$('tm-min').value || 25);
+$('tm-go').onclick = tmToggle;
+$('tm-reset').onclick = () => { tmSetMinutes(+$('tm-min').value || 25); api('DELETE', '/api/v1/apps/focus').catch(() => {}); };
+addEventListener('keydown', e => {
+  if ($('t-timer').hidden || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); tmToggle(); }
+});
+tmRender();
+setInterval(() => { if (!tm.running && !$('t-timer').hidden) lavaDraw(lavaFrame(Date.now() / 1000, tm.left / tm.total)); }, 150); // idle preview animates too
+
+// ---------- pixel art ----------
+const W = 52, H = 16, CELL = 16;
+const grid = Array.from({ length: H }, () => Array(W).fill(null));
+const art = $('art'), actx = art.getContext('2d');
+function artDraw(){
+  actx.fillStyle = '#000'; actx.fillRect(0, 0, art.width, art.height);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grid[y][x]) { actx.fillStyle = grid[y][x]; actx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2); }
+  actx.strokeStyle = '#1b2029'; actx.lineWidth = 1; actx.beginPath();
+  for (let x = 0; x <= W; x++) { actx.moveTo(x * CELL + .5, 0); actx.lineTo(x * CELL + .5, art.height); }
+  for (let y = 0; y <= H; y++) { actx.moveTo(0, y * CELL + .5); actx.lineTo(art.width, y * CELL + .5); }
+  actx.stroke();
+}
+let painting = false;
+function artAt(e){ const r = art.getBoundingClientRect(); const x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H);
+  if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const tool = $('pa-tool').value;
+  if (tool === 'pick') { if (grid[y][x]) $('pa-color').value = grid[y][x]; return; }
+  grid[y][x] = tool === 'erase' ? null : $('pa-color').value; artDraw(); }
+art.onpointerdown = e => { painting = true; art.setPointerCapture(e.pointerId); artAt(e); };
+art.onpointermove = e => { if (painting) artAt(e); };
+art.onpointerup = () => painting = false;
+['#ff3b8b','#ff5a36','#ffd23f','#4ade80','#22d3ee','#5b8cff','#a78bfa','#ffffff','#7a7f8c'].forEach(c => { const b = document.createElement('button'); b.style.background = c; b.onclick = () => { $('pa-color').value = c; $('pa-tool').value = 'paint'; }; $('pa-sw').appendChild(b); });
+$('pa-clear').onclick = () => { grid.forEach(r => r.fill(null)); artDraw(); };
+$('pa-send').onclick = async () => {
+  const draw = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grid[y][x]) draw.push(['pixel', x, y, grid[y][x]]);
+  const n = appName($('pa-name').value);
+  await tryApi('PUT', '/api/v1/apps/pushed/' + n, { draw, durationMs: Math.max(1, +$('pa-dur').value || 15) * 1000 });
+  await tryApi('PUT', '/api/v1/apps/active', { name: $('pa-name').value.trim(), fast: true }).catch(() => {});
+};
+$('pa-del').onclick = () => tryApi('DELETE', '/api/v1/apps/' + appName($('pa-name').value));
+artDraw();
+
+// ---------- apps ----------
+function normApps(r){
+  if (Array.isArray(r)) return r.map(a => typeof a === 'string' ? { name: a } : a);
+  if (r && Array.isArray(r.apps)) return normApps(r.apps);
+  if (r && typeof r === 'object') return Object.entries(r).map(([k, v]) => typeof v === 'object' ? { name: k, ...v } : { name: k, enabled: v });
+  return [];
+}
+async function refreshApps(){
+  if (!$('ip').value.trim()) return;
+  try {
+    const list = normApps(await api('GET', '/api/v1/apps')); const box = $('ap-list'); box.innerHTML = '';
+    if (!list.length) box.innerHTML = '<span class="hint">No apps returned.</span>';
+    list.forEach(a => { const name = a.name || a.id; const row = document.createElement('div'); row.className = 'app';
+      const en = a.enabled !== false;
+      row.innerHTML = '<b></b><button data-a="show">Show</button><button data-a="toggle"></button><button class="danger" data-a="del">Delete</button>';
+      row.querySelector('b').textContent = name; row.querySelector('[data-a=toggle]').textContent = en ? 'Disable' : 'Enable';
+      row.onclick = async ev => { const act = ev.target.dataset.a; if (!act) return;
+        if (act === 'show') await tryApi('PUT', '/api/v1/apps/active', { name, fast: true });
+        if (act === 'toggle') { await tryApi('PUT', '/api/v1/apps/' + encodeURIComponent(name) + '/enabled', !en); refreshApps(); }
+        if (act === 'del') { await tryApi('DELETE', '/api/v1/apps/' + encodeURIComponent(name)); refreshApps(); } };
+      box.appendChild(row); });
+  } catch (e) { log('✗ ' + e.message); }
+}
+$('ap-refresh').onclick = refreshApps;
+$('ap-next').onclick = () => tryApi('POST', '/api/v1/apps/next');
+$('ap-prev').onclick = () => tryApi('POST', '/api/v1/apps/previous');
+
+// ---------- display ----------
+$('d-on').onclick = () => tryApi('PATCH', '/api/v1/display', { power: true });
+$('d-off').onclick = () => tryApi('PATCH', '/api/v1/display', { power: false });
+let bt; $('d-b').oninput = () => { $('d-bv').textContent = $('d-b').value; clearTimeout(bt); bt = setTimeout(() => tryApi('PATCH', '/api/v1/settings', { autoBrightness: false, brightness: +$('d-b').value }).catch(() => {}), 250); };
+$('d-auto').onchange = () => tryApi('PATCH', '/api/v1/settings', { autoBrightness: $('d-auto').checked });
+$('d-mon').onclick = () => tryApi('PUT', '/api/v1/display/moodlight', { color: $('d-mc').value, brightness: 120 });
+$('d-moff').onclick = () => tryApi('DELETE', '/api/v1/display/moodlight');
+$('d-reboot').onclick = () => confirm('Reboot the clock?') && tryApi('POST', '/api/v1/device/reboot');
+
+// ---------- standalone script ----------
+async function scriptCall(method, path, text){
+  const host = $('ip').value.trim().replace(/^https?:\/\//, '');
+  const headers = { 'Content-Type': 'text/plain' };
+  if (viaProxy) headers['X-Clock-Host'] = host;
+  if ($('user').value) headers['Authorization'] = 'Basic ' + btoa($('user').value + ':' + $('pass').value);
+  const r = await fetch((viaProxy ? '/proxy' : 'http://' + host) + path, { method, headers, body: text });
+  return { ok: r.ok, status: r.status, text: await r.text() };
+}
+const installScript = async (file, name) => {
+  try { await installScriptText(await (await fetch('/scripts/' + file)).text(), name); } catch (e) { log('✗ ' + e.message); }
+};
+const installScriptText = async (src, name) => {
+  try {
+    const r = await scriptCall('PUT', '/api/v1/apps/script/' + encodeURIComponent(name), src);
+    let j = null; try { j = JSON.parse(r.text); } catch {}
+    if (!r.ok) log('✗ install failed ' + r.status + ' ' + r.text.slice(0, 300) + (r.status === 503 ? '  (scripting is off: enable scriptingEnabled in the clock settings)' : ''));
+    else if (j && j.error) log('✗ script error: ' + JSON.stringify(j.error));
+    else log('Installed ' + name + '. Press "Show".');
+  } catch (e) { log('✗ ' + e.message); }
+};
+$('sc-install').onclick = () => installScript('lava_timer.ax', 'LavaTimer');
+$('sm-install').onclick = () => installScript('lava_timer_mini.ax', 'LavaTimerMini');
+$('sm-show').onclick = () => tryApi('PUT', '/api/v1/apps/active', { name: 'LavaTimerMini', fast: true });
+$('sm-del').onclick = () => tryApi('DELETE', '/api/v1/apps/LavaTimerMini');
+$('sc-show').onclick = () => tryApi('PUT', '/api/v1/apps/active', { name: 'LavaTimer', fast: true });
+$('sc-del').onclick = () => tryApi('DELETE', '/api/v1/apps/LavaTimer');
+
+// ---------- time & rotation ----------
+const TZ = [['America/New_York','EST5EDT,M3.2.0,M11.1.0','Eastern (New York, Atlanta)'],['America/Chicago','CST6CDT,M3.2.0,M11.1.0','Central (Chicago)'],
+  ['America/Denver','MST7MDT,M3.2.0,M11.1.0','Mountain (Denver)'],['America/Phoenix','MST7','Arizona (no DST)'],['America/Los_Angeles','PST8PDT,M3.2.0,M11.1.0','Pacific (Los Angeles)'],
+  ['America/Anchorage','AKST9AKDT,M3.2.0,M11.1.0','Alaska'],['Pacific/Honolulu','HST10','Hawaii'],['America/Toronto','EST5EDT,M3.2.0,M11.1.0','Toronto'],
+  ['Europe/London','GMT0BST,M3.5.0/1,M10.5.0','London'],['Europe/Berlin','CET-1CEST,M3.5.0,M10.5.0/3','Central Europe (Berlin)'],['UTC','UTC0','UTC']];
+TZ.forEach(([n, r, l]) => { const o = document.createElement('option'); o.value = n; o.textContent = l; $('ck-tz').appendChild(o); });
+$('ck-tz').onchange = () => { const z = TZ.find(t => t[0] === $('ck-tz').value); if (z) $('ck-tzrule').value = z[1]; };
+$('ck-tz').onchange();
+$('ck-tz-auto').onclick = () => { const n = Intl.DateTimeFormat().resolvedOptions().timeZone; const z = TZ.find(t => t[0] === n);
+  if (z) { $('ck-tz').value = n; $('ck-tz').onchange(); log('This computer is in ' + n); } else log('This computer is in ' + n + ' — not in the list; type its POSIX rule in the advanced box.'); };
+$('ck-tz-set').onclick = () => { const body = { tz: $('ck-tzrule').value.trim(), tzName: $('ck-tz').value, ntpServer: $('ck-ntp').value.trim() || 'pool.ntp.org' };
+  if (!body.tz) return log('✗ pick a zone first'); tryApi('PUT', '/api/v1/system', body).then(() => log('Time zone set. The clock should show the new time right away.')).catch(() => {}); };
+$('ck-dur').oninput = () => $('ck-dv').textContent = $('ck-dur').value;
+$('ck-tdur').oninput = () => $('ck-tv').textContent = ($('ck-tdur').value / 1000).toFixed(1);
+$('ck-rot-set').onclick = () => tryApi('PATCH', '/api/v1/settings', { appDurationMs: (+$('ck-dur').value) * 1000, autoTransition: $('ck-auto').checked,
+  ...($('ck-eff').value.trim() ? { transitionEffect: $('ck-eff').value.trim() } : {}), transitionDurationMs: +$('ck-tdur').value, transitionDirection: $('ck-dir').value }).catch(() => {});
+$('ck-look-set').onclick = () => { const h24 = $('ck-24').checked;
+  tryApi('PATCH', '/api/v1/settings', { clockFace: $('ck-face').value, time24h: h24, timeLeadingZero: $('ck-lz').checked, timeShowSeconds: $('ck-sec').checked,
+    timeShowAmPm: h24 ? false : ($('ck-ampm').checked && !$('ck-sec').checked), timeSeparatorMode: $('ck-sep').value, dateOrder: $('ck-dord').value, dateSeparator: $('ck-dsep').value,
+    dateYearMode: $('ck-dyr').value, dateShowWeekday: $('ck-wd').checked, dateMonthNames: $('ck-mn').checked }).catch(() => {}); };
+function findStrings(x, out = []){ if (Array.isArray(x)) { if (x.length > 5 && x.every(v => typeof v === 'string' || (v && typeof v.name === 'string')) && x.some(v => /rain/i.test(v.name || v))) x.forEach(v => out.push(v.name || v)); else x.forEach(v => findStrings(v, out)); }
+  else if (x && typeof x === 'object') Object.values(x).forEach(v => findStrings(v, out)); return out; }
+async function loadClock(){
+  if (!$('ip').value.trim()) return;
+  try { const s = await api('GET', '/api/v1/settings'); const set = (id, k, f) => { if (k in s) f(s[k], $(id)); };
+    set('ck-dur', 'appDurationMs', (v, e) => { e.value = Math.round(v / 1000); $('ck-dv').textContent = e.value; });
+    set('ck-auto', 'autoTransition', (v, e) => e.checked = !!v); set('ck-eff', 'transitionEffect', (v, e) => e.value = v);
+    set('ck-tdur', 'transitionDurationMs', (v, e) => { e.value = v; $('ck-tv').textContent = (v / 1000).toFixed(1); }); set('ck-dir', 'transitionDirection', (v, e) => e.value = v);
+    set('ck-face', 'clockFace', (v, e) => e.value = v); set('ck-24', 'time24h', (v, e) => e.checked = !!v); set('ck-lz', 'timeLeadingZero', (v, e) => e.checked = !!v);
+    set('ck-sec', 'timeShowSeconds', (v, e) => e.checked = !!v); set('ck-ampm', 'timeShowAmPm', (v, e) => e.checked = !!v); set('ck-sep', 'timeSeparatorMode', (v, e) => e.value = v);
+    set('ck-dord', 'dateOrder', (v, e) => e.value = v); set('ck-dsep', 'dateSeparator', (v, e) => e.value = v); set('ck-dyr', 'dateYearMode', (v, e) => e.value = v);
+    set('ck-wd', 'dateShowWeekday', (v, e) => e.checked = !!v); set('ck-mn', 'dateMonthNames', (v, e) => e.checked = !!v);
+    log('Loaded rotation + clock settings'); } catch (e) { log('✗ ' + e.message); }
+  try { const y = await api('GET', '/api/v1/system'); if (y.tzName && TZ.some(t => t[0] === y.tzName)) { $('ck-tz').value = y.tzName; $('ck-tz').onchange(); }
+    if (y.tz) $('ck-tzrule').value = y.tz; if (y.ntpServer) $('ck-ntp').value = y.ntpServer; } catch (e) { log('✗ ' + e.message); }
+  try { const names = findStrings(await api('GET', '/api/v1/capabilities')); const dl = $('ck-effs'); dl.innerHTML = ''; [...new Set(names)].forEach(n => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); }); } catch {}
+}
+$('ck-load').onclick = loadClock;
+
+// ---------- install any script ----------
+const sxName = src => { const m = (src.match(/^#\s*@name\s+(.+)$/m) || [])[1]; return (m || '').replace(/[^A-Za-z0-9_-]/g, ''); };
+$('sx-file').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+  const t = await f.text(); $('sx-src').value = t;
+  $('sx-name').value = sxName(t) || f.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]/g, ''); };
+$('sx-src').oninput = () => { if (!$('sx-name').value) $('sx-name').value = sxName($('sx-src').value); };
+$('sx-install').onclick = async () => {
+  const src = $('sx-src').value; const name = ($('sx-name').value || sxName(src)).trim();
+  if (!src.trim()) return log('✗ choose a file or paste a script first');
+  if (!name) return log('✗ give the script a name');
+  $('sx-name').value = name;
+  await installScriptText(src, name);
+};
+$('sx-show').onclick = () => tryApi('PUT', '/api/v1/apps/active', { name: $('sx-name').value.trim(), fast: true });
+$('sx-del').onclick = () => tryApi('DELETE', '/api/v1/apps/' + encodeURIComponent($('sx-name').value.trim()));
+
+// ---------- advanced ----------
+$('ad-go').onclick = async () => {
+  const m = $('ad-m').value, txt = $('ad-b').value.trim();
+  try { const r = await tryApi(m, $('ad-p').value.trim(), (m === 'GET' || m === 'DELETE' || !txt) ? undefined : txt); log(JSON.stringify(r).slice(0, 600)); } catch {}
+};
+
+// ---------- live preview ----------
+const lctx = $('live').getContext('2d');
+function flat(x){ if (Array.isArray(x)) return x.flat(2); if (x && typeof x === 'object') { for (const v of Object.values(x)) if (Array.isArray(v) && v.length >= 200) return v.flat(2); } return null; }
+async function pollLive(){
+  if ($('livechk').checked && $('ip').value.trim() && connected) {
+    try { const px = flat(await api('GET', '/api/v1/display/screen'));
+      if (px && px.length >= W * H) { const img = lctx.createImageData(W, H);
+        for (let i = 0; i < W * H; i++) { const v = +px[i] || 0; img.data.set([(v >> 16) & 255, (v >> 8) & 255, v & 255, 255], i * 4); }
+        lctx.putImageData(img, 0, 0); } } catch {}
+  }
+  setTimeout(pollLive, 1000);
+}
+pollLive();
+if ($('ip').value) $('connect').click();
+</script>
+</body>
+</html>

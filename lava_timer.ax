@@ -1,0 +1,181 @@
+# Lava Lamp Focus Timer for AWTRIX NG on the Ulanzi TC002 (52x16)
+#
+# Runs entirely on the clock - no computer needed.
+#   Knob / middle button: press = start or pause
+#   Knob turn (when not running): change minutes (5 min steps)
+#   Knob long press: reset
+# The orange wax pool drains as time runs out. Purple glow + drifting blobs.
+
+class LavaTimer
+  var mins, total_ms, left_ms, end_ms, running, done, blobs
+
+  def init()
+    self.mins = 25
+    self.total_ms = 25 * 60000
+    self.left_ms = self.total_ms
+    self.end_ms = 0
+    self.running = false
+    self.done = false
+    # each blob: x period(ms), y period(ms), x phase, y phase, radius
+    self.blobs = [
+      [11000.0, 7300.0, 0.10, 0.00, 3],
+      [8300.0, 9100.0, 0.55, 0.30, 4],
+      [13700.0, 6100.0, 0.80, 0.65, 3],
+      [9700.0, 11300.0, 0.35, 0.90, 2],
+      [7100.0, 8700.0, 0.00, 0.50, 3]
+    ]
+  end
+
+  # cheap sine-like wave: t in "turns", result -1..1
+  def sn(t)
+    var f = t - int(t)
+    if f < 0 f += 1 end
+    if f < 0.5
+      return 16 * f * (0.5 - f)
+    end
+    var g = f - 0.5
+    return -16 * g * (0.5 - g)
+  end
+
+  def two(n)
+    if n < 10 return "0" + str(n) end
+    return str(n)
+  end
+
+  def set_minutes(m)
+    if m < 5 m = 5 end
+    if m > 120 m = 120 end
+    self.mins = m
+    self.total_ms = m * 60000
+    self.left_ms = self.total_ms
+    self.running = false
+    self.done = false
+  end
+
+  def toggle()
+    if self.done
+      self.set_minutes(self.mins)
+      return
+    end
+    if self.running
+      self.left_ms = self.end_ms - now_ms()
+      if self.left_ms < 0 self.left_ms = 0 end
+      self.running = false
+    else
+      self.end_ms = now_ms() + self.left_ms
+      self.running = true
+    end
+  end
+
+  def on_knob(event)
+    if event == "press"
+      self.toggle()
+      return true
+    end
+    if event == "long"
+      self.set_minutes(self.mins)
+      return true
+    end
+    if event == "left" && !self.running
+      self.set_minutes(self.mins - 5)
+      return true
+    end
+    if event == "right" && !self.running
+      self.set_minutes(self.mins + 5)
+      return true
+    end
+    return false
+  end
+
+  def on_button_event(btn, event)
+    if btn == "select" && event == "press"
+      self.toggle()
+      return true
+    end
+    return false
+  end
+
+  # keep the timer on screen for a long time
+  def duration()
+    return 3600000
+  end
+
+  def loop()
+    if self.running
+      var left = self.end_ms - now_ms()
+      if left <= 0
+        self.left_ms = 0
+        self.running = false
+        self.done = true
+      end
+    end
+  end
+
+  def draw()
+    var tt = now_ms()
+    var left = self.left_ms
+    if self.running
+      left = self.end_ms - tt
+      if left < 0 left = 0 end
+    end
+    var frac = left / (self.total_ms + 0.0)
+
+    # background: three purple bands
+    clear(0x1D0840)
+    rect_fill(0, 5, 52, 6, 0x260B4B)
+    rect_fill(0, 11, 52, 5, 0x2E0F5A)
+
+    # glow halos around the blobs
+    for i: 0 .. 4
+      var b = self.blobs[i]
+      var bx = 26 + 23 * self.sn(tt / b[0] + b[2])
+      var by = 7 + 7 * self.sn(tt / b[1] + b[3])
+      circle_fill(int(bx), int(by), b[4] + 3, 0x43157F)
+      circle_fill(int(bx), int(by), b[4] + 2, 0x6A22B8)
+      circle_fill(int(bx), int(by), b[4] + 1, 0x9B30E8)
+    end
+
+    # wax pool: height follows the time that is left
+    var pool = 1.5 + 6.5 * frac
+    var base = 16 - pool
+    for x: 0 .. 51
+      var yy = int(base + 1.3 * self.sn(tt / 2400.0 + x * 0.04))
+      if yy < 0 yy = 0 end
+      if yy > 15 yy = 15 end
+      if yy > 0
+        pixel(x, yy - 1, 0x9B30E8)
+      end
+      rect_fill(x, yy, 1, 16 - yy, 0xFF6A00)
+      pixel(x, yy, 0xD94A08)
+    end
+    rect_fill(0, 13, 52, 3, 0xFF8412)
+    rect_fill(0, 15, 52, 1, 0xFFA733)
+
+    # blob bodies (orange with a hot core)
+    for i: 0 .. 4
+      var b = self.blobs[i]
+      var bx = 26 + 23 * self.sn(tt / b[0] + b[2])
+      var by = 7 + 7 * self.sn(tt / b[1] + b[3])
+      circle_fill(int(bx), int(by), b[4], 0xD94A08)
+      circle_fill(int(bx), int(by), b[4] - 1, 0xFF6A00)
+      if b[4] >= 3
+        circle_fill(int(bx), int(by), b[4] - 2, 0xFFA733)
+      end
+    end
+
+    # digits (black shadow + white)
+    var secs = (left + 999) / 1000
+    var label = self.two(secs / 60) + ":" + self.two(secs % 60)
+    if self.done
+      if (tt / 400) % 2 == 0
+        clear(0xFF6A00)
+      end
+      label = "DONE"
+    end
+    var x0 = (width() - text_ink_width(label)) / 2
+    text(x0 + 1, 12, label, 0x000000)
+    text(x0, 11, label, 0xFFFFFF)
+  end
+end
+
+return LavaTimer()

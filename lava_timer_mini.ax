@@ -1,0 +1,208 @@
+# Lava Lamp Focus Timer - MINI version for AWTRIX NG on the Ulanzi TC002 (52x16)
+#
+# A small lava lamp on the left, the timer on the right.
+# The wax starts cold (dull, settled at the bottom) and slowly warms as the
+# session goes: it turns orange, softens and floats up in blobs that move faster.
+#   Knob / middle button: press = start or pause
+#   Knob turn (when not running): change minutes (5 min steps)
+#   Knob long press: reset (wax goes cold again)
+
+class LavaTimerMini
+  var mins, total_ms, left_ms, end_ms, running, done, blobs, phase, last_ms
+
+  def init()
+    self.mins = 25
+    self.total_ms = 25 * 60000
+    self.left_ms = self.total_ms
+    self.end_ms = 0
+    self.running = false
+    self.done = false
+    self.phase = 0.0
+    self.last_ms = 0
+    # each blob: phase offset, speed multiplier, radius
+    self.blobs = [
+      [0.00, 1.00, 3],
+      [0.37, 0.70, 2],
+      [0.71, 1.30, 2]
+    ]
+  end
+
+  # cheap sine-like wave: t in "turns", result -1..1
+  def sn(t)
+    var f = t - int(t)
+    if f < 0 f += 1 end
+    if f < 0.5
+      return 16 * f * (0.5 - f)
+    end
+    var g = f - 0.5
+    return -16 * g * (0.5 - g)
+  end
+
+  # blend colour a -> b by t (0..1)
+  def mix(a, b, t)
+    var ar = (a >> 16) & 255
+    var ag = (a >> 8) & 255
+    var ab = a & 255
+    var br = (b >> 16) & 255
+    var bg = (b >> 8) & 255
+    var bb = b & 255
+    return rgb(int(ar + (br - ar) * t), int(ag + (bg - ag) * t), int(ab + (bb - ab) * t))
+  end
+
+  def two(n)
+    if n < 10 return "0" + str(n) end
+    return str(n)
+  end
+
+  def set_minutes(m)
+    if m < 5 m = 5 end
+    if m > 120 m = 120 end
+    self.mins = m
+    self.total_ms = m * 60000
+    self.left_ms = self.total_ms
+    self.running = false
+    self.done = false
+  end
+
+  def toggle()
+    if self.done
+      self.set_minutes(self.mins)
+      return
+    end
+    if self.running
+      self.left_ms = self.end_ms - now_ms()
+      if self.left_ms < 0 self.left_ms = 0 end
+      self.running = false
+    else
+      self.end_ms = now_ms() + self.left_ms
+      self.running = true
+    end
+  end
+
+  def on_knob(event)
+    if event == "press"
+      self.toggle()
+      return true
+    end
+    if event == "long"
+      self.set_minutes(self.mins)
+      return true
+    end
+    if event == "left" && !self.running
+      self.set_minutes(self.mins - 5)
+      return true
+    end
+    if event == "right" && !self.running
+      self.set_minutes(self.mins + 5)
+      return true
+    end
+    return false
+  end
+
+  def on_button_event(btn, event)
+    if btn == "select" && event == "press"
+      self.toggle()
+      return true
+    end
+    return false
+  end
+
+  def duration()
+    return 3600000
+  end
+
+  def loop()
+    if self.running
+      var left = self.end_ms - now_ms()
+      if left <= 0
+        self.left_ms = 0
+        self.running = false
+        self.done = true
+      end
+    end
+  end
+
+  def draw()
+    var tt = now_ms()
+    var left = self.left_ms
+    if self.running
+      left = self.end_ms - tt
+      if left < 0 left = 0 end
+    end
+
+    # heat: 0 = cold at the start, 1 = fully warm at the end
+    var heat = 1.0 - left / (self.total_ms + 0.0)
+    if heat < 0 heat = 0 end
+    if heat > 1 heat = 1 end
+    if self.done heat = 1.0 end
+
+    # the wax moves faster as it warms (phase is integrated so speed changes never jump)
+    var dt = tt - self.last_ms
+    if dt > 200 dt = 200 end
+    self.last_ms = tt
+    self.phase += dt * (0.00002 + 0.00018 * heat)
+
+    clear(0x000000)
+
+    # ----- the lamp: x 0..13, glass x 1..12, y 2..13 -----
+    rect_fill(1, 2, 12, 12, self.mix(0x14062E, 0x331166, heat))
+
+    # settled wax pool, thicker and hotter as it warms
+    var wax = self.mix(0x5A3A6E, 0xFF6A00, heat)
+    var top = 12 - int(2 * heat)
+    rect_fill(1, top, 12, 14 - top, wax)
+    pixel(1, top, 0x14062E)
+    pixel(12, top, 0x14062E)
+
+    # floating blobs appear once the wax has warmed a bit
+    if heat > 0.12
+      var lift = (heat - 0.12) / 0.88
+      for i: 0 .. 2
+        var b = self.blobs[i]
+        var ph = self.phase * b[1] + b[0]
+        var by = 11 - 8 * lift * (0.5 + 0.5 * self.sn(ph))
+        var bx = 7 + 3.5 * self.sn(ph * 0.7 + b[0] * 2)
+        var glow = self.mix(0x5A3A6E, 0xD94A08, heat)
+        circle_fill(int(bx), int(by), b[2], glow)
+        circle_fill(int(bx), int(by), b[2] - 1, wax)
+      end
+    end
+
+    # lamp frame: cap, base and glass edges
+    rect_fill(0, 0, 14, 2, 0x4A4A5C)
+    rect_fill(0, 14, 14, 2, 0x4A4A5C)
+    rect_fill(0, 2, 1, 12, 0x30303E)
+    rect_fill(13, 2, 1, 12, 0x30303E)
+    # little glow under the lamp once it is warm
+    if heat > 0.5
+      pixel(5, 15, self.mix(0x4A4A5C, 0xFF6A00, (heat - 0.5) * 2))
+      pixel(8, 15, self.mix(0x4A4A5C, 0xFF6A00, (heat - 0.5) * 2))
+    end
+
+    # ----- the timer: x 16..51 -----
+    var secs = (left + 999) / 1000
+    var label = self.two(secs / 60) + ":" + self.two(secs % 60)
+    var color = 0xFFFFFF
+    if self.done
+      label = "DONE"
+      color = 0xFF6A00
+      if (tt / 400) % 2 == 0
+        color = 0xFFFFFF
+      end
+    end
+    if !self.running && !self.done
+      color = 0xB8A4D8
+    end
+    var x0 = 16 + (36 - text_ink_width(label)) / 2
+    text(x0, 9, label, color)
+
+    # slim progress bar under the digits, warming colour
+    rect_fill(17, 12, 34, 2, 0x1D0840)
+    var w = int(34 * heat)
+    if w > 0
+      rect_fill(17, 12, w, 2, self.mix(0x9B30E8, 0xFF8412, heat))
+    end
+  end
+end
+
+return LavaTimerMini()
