@@ -1,8 +1,8 @@
 # Pixbar Controller (Ulanzi TC002)
 
-A small, dependency-free control panel for the **Ulanzi TC002 Pixbar** pixel clock (52x16) running **AWTRIX NG**. Open it in a browser and, over your Wi-Fi, send text and notifications, run a lava-lamp focus timer (works with a Bluetooth button for start/pause), draw pixel art, manage apps and dim the display.
+A free, simple alternative to the Ulanzi Studio app for the **Ulanzi TC002 Pixbar** pixel clock (52x16) running **AWTRIX NG**. Open it in your browser and change what the clock displays over your Wi-Fi: send text and notifications, switch apps, draw pixel art, adjust brightness, set the time zone and more. It's a single small Python server with nothing to install. A focus timer is included as an extra.
 
-> **Why it exists:** the stock Ulanzi Studio app is limited, and the popular AWTRIX 3 flasher is for the older TC001, not the TC002. This gives TC002 owners a simple way to control the clock.
+> **Why it exists:** the stock Ulanzi Studio app is limited and hard to use, and the popular AWTRIX 3 flasher is for the older TC001, not the TC002. This gives TC002 owners a simple way to control the clock.
 >
 > **Unofficial.** Not affiliated with or endorsed by Ulanzi or the AWTRIX project. Use at your own risk.
 
