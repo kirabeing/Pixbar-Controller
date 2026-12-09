@@ -59,4 +59,4 @@ Set the time zone (the clock takes its time from the internet; the default zone 
 - `--bind 0.0.0.0` exposes the controller to your whole network.
 
 ## License
-MIT, see [LICENSE](LICENSE).
+CC0 1.0 Universal (public domain), see [LICENSE](LICENSE).
